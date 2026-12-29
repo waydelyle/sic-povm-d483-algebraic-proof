@@ -1,0 +1,7 @@
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+.mpl/
+.DS_Store
+*.tmp.png

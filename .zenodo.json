@@ -1,0 +1,21 @@
+{
+  "title": "Explicit Conjecture-Free Algebraic Existence Proof and 950-Digit Krawczyk Certification for a Dimension-483 Weyl-Heisenberg SIC-POVM",
+  "upload_type": "dataset",
+  "description": "Standalone conjecture-free computer-assisted algebraic existence proof (rho_483^2 = rho_483 via norm collapse |Norm(T)| <= 1.637e-225 < 1 over a degree-19,008 Galois tower) and optimal-gauge 950-digit Krawczyk certification (Y_0 <= 3.70e-945, Z_1 <= 9.41e-893, r = 1e-900) for a composite aligned d = 483 = 3 x 7 x 23 Weyl-Heisenberg SIC-POVM, with all verified manifest files and independent clean-room auditors.",
+  "creators": [
+    {
+      "name": "Lyle, Wayde",
+      "affiliation": "Independent (Isle of Man)"
+    }
+  ],
+  "license": "MIT",
+  "keywords": [
+    "SIC-POVM",
+    "Zauner conjecture",
+    "dimension 483",
+    "Galois tower",
+    "Krawczyk certification",
+    "computer-assisted proof",
+    "algebraic number theory"
+  ]
+}

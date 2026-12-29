@@ -1,0 +1,21 @@
+{
+  "gauge": "Im<w,v>=0, w = witness rounded to 30 decimals",
+  "chart_digits": 950,
+  "prec_bits": 3300,
+  "decimal_vs_exact_chart_inf": "4.97674e-951",
+  "basis_rad": "1e-948",
+  "exact_orthonormal_chart_strictly_inside_hull": true,
+  "real_orthonormality_inf": "9.13108e-951",
+  "max_abs_Im_w_bk": "1.17152e-951",
+  "x0_first": "1.00000000000000",
+  "max_abs_other_x0": "1.05254e-30",
+  "newton_residuals": [
+    "2.61222e-951",
+    "6.50483e-1082"
+  ],
+  "DF_inf_upper_arb": "2.000000000",
+  "A_inf_upper_arb": "504.0867813",
+  "kappa_inf_upper_arb": "1008.173563",
+  "kappa_2_binary64": 340.7914008017018,
+  "r": "1e-900"
+}

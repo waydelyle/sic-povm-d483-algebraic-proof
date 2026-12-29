@@ -1,0 +1,92 @@
+{
+  "verifier": "verify_krawczyk_hardened_v3",
+  "d": 483,
+  "m": 169,
+  "prec_bits": 3300,
+  "orbit_completeness": {
+    "stabilizer_order": 6,
+    "effective_orbit_group_order": 12,
+    "num_orbits": 19522,
+    "covered_displacements": 233288,
+    "expected_displacements": 233288,
+    "sum_orbit_sizes": 233288,
+    "duplicate_orbits": 0,
+    "complete": true
+  },
+  "symmetry": {
+    "passed": true,
+    "exact_symmetry_certified": true,
+    "missing_generators": [],
+    "generators": [
+      {
+        "type": "perm",
+        "symplectic_matrix": [
+          461,
+          0,
+          0,
+          461
+        ],
+        "exact_covariance": true,
+        "projective_order": 2,
+        "covariance_err": "0",
+        "relative_basis_invariance_err": "2.828427145457466e-948",
+        "box_vector_invariance_err": "1.325038679229732e-899",
+        "passed": true
+      },
+      {
+        "type": "zauner_odd",
+        "symplectic_matrix": [
+          0,
+          482,
+          1,
+          482
+        ],
+        "exact_covariance": true,
+        "projective_order": 3,
+        "covariance_err": "0",
+        "relative_basis_invariance_err": "8.961292879581384e-947",
+        "box_vector_invariance_err": "3.073679661350392e-898",
+        "passed": true
+      }
+    ],
+    "max_projection_shift_of_chart_centres": "3.575981131711241e-951",
+    "exact_symmetry_reason": "Pi b_k lies in the hull of b_k for every k"
+  },
+  "chart_hull": {
+    "basis_rad": "1e-948",
+    "offset_rad": "0"
+  },
+  "krawczyk": {
+    "A_inf_upper": "504.0867812863132",
+    "DF_X_inf_upper": "2.000000000000000",
+    "Y0_upper": "3.697414556357217e-945",
+    "Z1_upper": "9.409118817828972e-893",
+    "r": "1e-900",
+    "contraction_ratio_upper": "3.697414556357217e-45",
+    "passed": true
+  },
+  "all_wh_overlaps_on_X": {
+    "tested_nonidentity": 233288,
+    "expected_nonidentity": 233288,
+    "norm2_err_upper_on_X": "1.675241633613902e-898",
+    "max_wh_sq_err_upper_on_X": "4.463617677216512e-899",
+    "worst_pq": [
+      72,
+      433
+    ],
+    "all_tested": true
+  },
+  "sic_tol_used": "1.00000e-890",
+  "overdetermination_audit": {
+    "has_norm_eq": true,
+    "distinct_wh_orbits_in_F": 168,
+    "total_wh_orbits": 19522,
+    "algebraic_frame_closure": false,
+    "overdetermined_unproved_orbits": 19353
+  },
+  "verdict": {
+    "level1_krawczyk_root": true,
+    "level1_sic_enclosure": true,
+    "level2_unconditional_sic_existence": false
+  }
+}
