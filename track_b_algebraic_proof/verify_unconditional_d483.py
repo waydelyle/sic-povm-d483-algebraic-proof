@@ -1,6 +1,6 @@
 """Standalone d=483 SIC-POVM algebraic existence proof verifier. Run with python-flint."""
 
-import os, sys, re, json, math, time, gzip, hashlib
+import argparse, os, sys, re, json, math, time, gzip, hashlib
 from pathlib import Path
 from fractions import Fraction
 from itertools import product
@@ -1488,8 +1488,19 @@ def finish():
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--output",
+        type=Path,
+        default=HERE / "unconditional_proof_summary.run.json",
+        help="run report path (default: untracked unconditional_proof_summary.run.json"
+        " beside this script; the tracked reference summary is not modified)",
+    )
+    # Resolve before the working directory changes below.
+    path = parser.parse_args().output.resolve()
+    if not path.parent.is_dir():
+        parser.error("output directory does not exist: " + str(path.parent))
     start = time.perf_counter_ns()
-    path = HERE / "unconditional_proof_summary.json"
     os.chdir(R)
     try:
         witnesses = [

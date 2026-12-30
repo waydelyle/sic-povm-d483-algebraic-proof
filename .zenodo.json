@@ -1,11 +1,12 @@
 {
   "title": "Explicit Conjecture-Free Algebraic Existence Proof and 950-Digit Krawczyk Certification for a Dimension-483 Weyl-Heisenberg SIC-POVM",
   "upload_type": "dataset",
-  "description": "Standalone conjecture-free computer-assisted algebraic existence proof (rho_483^2 = rho_483 via norm collapse |Norm(T)| <= 1.637e-225 < 1 over a degree-19,008 Galois tower) and optimal-gauge 950-digit Krawczyk certification (Y_0 <= 3.70e-945, Z_1 <= 9.41e-893, r = 1e-900) for a composite aligned d = 483 = 3 x 7 x 23 Weyl-Heisenberg SIC-POVM, with all verified manifest files and independent clean-room auditors.",
+  "description": "Explicit, exact algebraic construction and independently checkable certificate for a Weyl-Heisenberg SIC-POVM in composite aligned dimension d = 483 = 3 x 7 x 23. General existence of SIC-POVMs in all dimensions was already claimed by Radchenko and Wheeler (hexagon:2610.00186v1, Section 9.2) and formalized in Lean 4 by Ozols (marozols/SIC-existence) and in Hertaspace/sic-povm-lean; this work is not a first existence result. Track B is a conjecture-free, computer-assisted exact proof that rho_483^2 = rho_483, via norm collapse |Norm(T)| <= 1.637e-225 < 1 over a degree-19,008 Galois tower. The closest methodological precedent is the algebraic integer norm bound of Varadarajan (arXiv:2612.04533). Track A is an optimal-gauge 950-digit Krawczyk certification of a square subsystem (Y_0 <= 3.70e-945, Z_1 <= 9.41e-893, r = 1e-900). All witness files, the full 13-stage verifier, and separate clean-room audit scripts are included; the Track B clean-room script is a partial spot-check audit.",
   "creators": [
     {
       "name": "Lyle, Wayde",
-      "affiliation": "Independent (Isle of Man)"
+      "affiliation": "Independent (Isle of Man)",
+      "orcid": "0009-0002-3379-4540"
     }
   ],
   "license": "MIT",
@@ -17,5 +18,12 @@
     "Krawczyk certification",
     "computer-assisted proof",
     "algebraic number theory"
+  ],
+  "related_identifiers": [
+    {
+      "identifier": "10.5281/zenodo.25764429",
+      "relation": "isDerivedFrom",
+      "scheme": "doi"
+    }
   ]
 }

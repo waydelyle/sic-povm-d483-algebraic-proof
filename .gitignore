@@ -5,3 +5,4 @@ __pycache__/
 .mpl/
 .DS_Store
 *.tmp.png
+unconditional_proof_summary.run.json
