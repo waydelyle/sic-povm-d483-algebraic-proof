@@ -34,6 +34,87 @@ rad = [1, 2, 3, 6, 5, 10, 15, 30]
 keys = "10 20 01 02 11 12 03 21 22 13 23".split()
 names = ["fixed69", "free69", "line161_1", "line161_2"]
 report = {"status": "running", "flint": flint.__version__, "elapsed_ns": {}}
+NUM_RE = re.compile(r"^-?[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?$")
+MAX_ABS_EXP = 100000
+
+
+def _reject_nonfinite_constant(val):
+    raise ValueError(f"Non-finite JSON constant rejected: {val!r}")
+
+
+def _parse_finite_float(text):
+    val = float(text)
+    if not math.isfinite(val):
+        raise ValueError(f"Non-finite JSON float rejected: {text!r}")
+    return val
+
+
+def _loads_json(text):
+    return json.loads(
+        text,
+        parse_constant=_reject_nonfinite_constant,
+        parse_float=_parse_finite_float,
+    )
+
+
+def _load_json(path):
+    with open(path, "r", encoding="utf-8") as stream:
+        return json.load(
+            stream,
+            parse_constant=_reject_nonfinite_constant,
+            parse_float=_parse_finite_float,
+        )
+
+
+def _load_json_gz(path):
+    with gzip.open(path, "rt", encoding="utf-8") as stream:
+        return json.load(
+            stream,
+            parse_constant=_reject_nonfinite_constant,
+            parse_float=_parse_finite_float,
+        )
+
+
+def _require_int(val, name="value", *, min_value=None):
+    if isinstance(val, bool) or not isinstance(val, int):
+        raise ValueError(f"{name} must be an exact integer (got {type(val).__name__})")
+    if min_value is not None and val < min_value:
+        raise ValueError(f"{name}={val} must be >= {min_value}")
+    return val
+
+
+def _parse_arb(s):
+    if isinstance(s, int) and not isinstance(s, bool):
+        val = arb(s)
+    elif isinstance(s, str):
+        text = s.strip()
+        if not NUM_RE.fullmatch(text):
+            raise ValueError(f"Invalid exact decimal string for Arb: {text[:80]!r}")
+        idx = max(text.find("e"), text.find("E"))
+        if idx != -1 and abs(int(text[idx + 1 :])) > MAX_ABS_EXP:
+            raise ValueError(f"Exponent overflow in Arb string: {text[:80]!r}")
+        val = arb(text)
+    else:
+        raise ValueError(f"Invalid Arb scalar input: {type(s).__name__}")
+    if not val.is_finite():
+        raise ValueError(f"Non-finite Arb value from input: {str(s)[:80]!r}")
+    return val
+
+
+def _validate_poly_entry(obj, name="poly"):
+    if not isinstance(obj, dict):
+        raise ValueError(f"{name} must be a dict")
+    _require_int(obj.get("denom"), f"{name}.denom", min_value=1)
+    coeffs = obj.get("coeffs")
+    if not isinstance(coeffs, list) or not coeffs:
+        raise ValueError(f"{name}.coeffs must be a non-empty list")
+    for row in coeffs:
+        if not isinstance(row, list) or len(row) != 8:
+            raise ValueError(f"{name}.coeffs rows must have length 8")
+        for c in row:
+            if isinstance(c, bool) or not isinstance(c, int):
+                raise ValueError(f"{name}.coeffs entries must be exact integers")
+    return obj
 
 
 def stage(name, f):
@@ -45,7 +126,15 @@ def stage(name, f):
 
 
 def read(path):
-    return [acb(arb(a), arb(b)) for a, b in json.load(open(path))["v"]]
+    obj = _load_json(path)
+    if not isinstance(obj, dict) or not isinstance(obj.get("v"), list):
+        raise ValueError(f"{path}: expected dict with list 'v'")
+    out = []
+    for pair in obj["v"]:
+        if not (isinstance(pair, (list, tuple)) and len(pair) == 2):
+            raise ValueError(f"{path}: expected [re, im] pair")
+        out.append(acb(_parse_arb(pair[0]), _parse_arb(pair[1])))
+    return out
 
 
 def roots(d):
@@ -87,12 +176,13 @@ def seed_data():
 
 
 def ax():
-    return [
-        tuple(sample)
-        for sample in json.load(open("axis_relations.json"))["algebraic_relations"][0][
-            "samples"
-        ]
-    ]
+    samples = _load_json("axis_relations.json")["algebraic_relations"][0]["samples"]
+    out = []
+    for sample in samples:
+        if not (isinstance(sample, list) and len(sample) == 2):
+            raise ValueError("axis_relations sample must have length 2")
+        out.append((_require_int(sample[0], "sample[0]"), _require_int(sample[1], "sample[1]")))
+    return out
 
 
 def pack(rows):
@@ -102,7 +192,7 @@ def pack(rows):
 
 
 def readpoly(file):
-    p = json.load(open(file + ".json"))
+    p = _validate_poly_entry(_load_json(file + ".json"), file)
     return [[Fraction(x, p["denom"]) for x in row] for row in p["coeffs"]]
 
 
@@ -226,11 +316,11 @@ def types():
 
 
 def load_obs():
-    with gzip.open("tower_obs.json.gz", "rt") as stream:
+    with gzip.open("tower_obs.json.gz", "rt", encoding="utf-8") as stream:
         return [
             {
-                a: [acb(arb(x), arb(y)) for x, y in b]
-                for a, b in json.loads(line).items()
+                a: [acb(_parse_arb(x), _parse_arb(y)) for x, y in b]
+                for a, b in _loads_json(line).items()
             }
             for line in stream
         ]
@@ -282,8 +372,7 @@ def observations():
 
 def check():
     ctx.dps = 1680
-    with gzip.open("cycle.json.gz", "rt") as stream:
-        info = json.load(stream)
+    info = _load_json_gz("cycle.json.gz")
     A = [dP] + list(map(read4, info["entries"]))
     assert len(A) == 90
     # A[k] = 4 P'(x) sigma(x)^k, P monic.
@@ -357,6 +446,7 @@ class Multi:
 
 
 def read4(t):
+    _validate_poly_entry(t, "read4")
     assert 4 % t["denom"] == 0
     return Multi(
         [fmpz_poly(list(col)) * (4 // t["denom"]) for col in zip(*t["coeffs"])]
@@ -406,9 +496,8 @@ def init_seed():
 
 
 def reciprocity(key):
-    with gzip.open("tower_" + key + ".json.gz", "rt") as stream:
-        spec = json.load(stream)
-    m = spec["degree"]
+    spec = _load_json_gz("tower_" + key + ".json.gz")
+    m = _require_int(spec["degree"], f"tower_{key}.degree", min_value=1)
     assert m == math.prod(shape(key)) and len(spec["entries"]) == 2 * m
     c = list(map(read4, spec["entries"]))
     U = c[::2] + [dP * 2]
@@ -423,8 +512,7 @@ def reciprocity(key):
 
 def seedcheck():
     ctx.dps = 1510
-    with gzip.open("seed_table.json.gz", "rt") as stream:
-        info = json.load(stream)
+    info = _load_json_gz("seed_table.json.gz")
     T = list(map(read4, info["entries"]))
     A = T[:88]
     B = T[88:176]
@@ -649,15 +737,15 @@ def isolate(data):
 
 
 def certify(key, data, X, den, B):
-    with gzip.open("tower_" + key + ".json.gz", "rt") as stream:
-        spec = json.load(stream)
+    spec = _load_json_gz("tower_" + key + ".json.gz")
     assert spec["radicals"] == rad
-    m = spec["degree"]
+    m = _require_int(spec["degree"], f"tower_{key}.degree", min_value=1)
     assert len(spec["entries"]) == 2 * m
     W = arb_mat([[x**k for k in range(88)] for x in X])
     C = []
     R = [arb(r).sqrt() for r in rad]
     for entry in spec["entries"]:
+        _validate_poly_entry(entry, f"tower_{key}.entry")
         C.append(
             [
                 sum(c * b for c, b in zip(row, R)) / entry["denom"]
@@ -718,12 +806,15 @@ def rouche():
 
 
 def poly(name):
-    return json.load(open(R / (name + ".json")))
+    return _validate_poly_entry(_load_json(R / (name + ".json")), name)
 
 
 def file(name):
-    with gzip.open(R / (name + ".json.gz"), "rt") as stream:
-        return json.load(stream)
+    obj = _load_json_gz(R / (name + ".json.gz"))
+    if isinstance(obj, dict) and isinstance(obj.get("entries"), list):
+        for entry in obj["entries"]:
+            _validate_poly_entry(entry, f"{name}.entry")
+    return obj
 
 
 def evals(m):
@@ -971,7 +1062,16 @@ def getdata():
 
 
 def sub():
-    return json.load(open(R2 / "sub.json"))
+    items = _load_json(R2 / "sub.json")
+    if not isinstance(items, list):
+        raise ValueError("sub.json must be a list")
+    for idx, item in enumerate(items):
+        _validate_poly_entry(item, f"sub[{idx}]")
+        if not isinstance(item.get("nodes"), list):
+            raise ValueError(f"sub[{idx}].nodes must be a list")
+        for node in item["nodes"]:
+            _parse_arb(node)
+    return items
 
 
 def small(m):
@@ -983,7 +1083,7 @@ def small(m):
         v = p.roots(tol=arb("1e-" + str(ctx.dps - 90)), maxprec=ctx.prec * 2)
         if m == 0:
             v = [
-                next(z for z in v if abs(z - arb(t)) < arb("1e-60")) for t in l["nodes"]
+                next(z for z in v if abs(z - _parse_arb(t)) < arb("1e-60")) for t in l["nodes"]
             ]
         if n == 3:
             if abs((v[0] - v[1]) * (v[1] - v[2]) * (v[2] - v[0]) - a[-1]) > arb(
@@ -1066,10 +1166,15 @@ def seedrows():
 
 
 def checkprimes():
-    candidates = json.load(open(R2 / "primes.json"))
+    candidates = _load_json(R2 / "primes.json")
     selected = [candidates[i] for i in [0, 1, 2]]
     cols = []
     for p, w, h, b in selected:
+        _require_int(p, "prime", min_value=24)
+        for val in w:
+            _require_int(val, "prime.w")
+        for val in h:
+            _require_int(val, "prime.h")
         assert sy.isprime(p) and p > 23 and w[0] == 1
         assert all(
             w[i] * w[j] % p == w[i ^ j] * gcd(rad[i], rad[j]) % p
@@ -1143,10 +1248,10 @@ def checkroots():
             )
             if m == 0:
                 assert all(
-                    abs(x - arb(y)) < arb("1e-160") for x, y in zip(V, t["nodes"])
+                    abs(x - _parse_arb(y)) < arb("1e-160") for x, y in zip(V, t["nodes"])
                 )
         for ix in [1, 3]:
-            t = json.load(open(R2 / ("cos" + str(ix) + ".json")))
+            t = _validate_poly_entry(_load_json(R2 / ("cos" + str(ix) + ".json")), f"cos{ix}")
             assert t["denom"] == 4
             V = J[ix : ix + 2]
             M = matrix(V, False)
@@ -1255,8 +1360,10 @@ def context(m, prec):
 
 def evaluate(m, ct, key, obs=None):
     W, R, S, jets = ct
-    with gzip.open(R2 / ("lift_" + key + ".json.gz"), "rt") as f:
-        spec = json.load(f)
+    spec = _load_json_gz(R2 / ("lift_" + key + ".json.gz"))
+    for block in spec:
+        for entry in block:
+            _validate_poly_entry(entry, f"lift_{key}.entry")
     base = file("tower_" + key)["entries"]
     assert len(spec) == 1 + bool(split(key))
     V = factors(key, jets)

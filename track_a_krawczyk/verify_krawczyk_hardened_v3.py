@@ -30,6 +30,7 @@ import argparse
 import gzip
 import json
 import lzma
+import math
 import re
 import sys
 from fractions import Fraction
@@ -37,20 +38,59 @@ from typing import Any, Dict, List, Tuple
 from flint import acb, acb_mat, arb, arb_mat, ctx
 
 NUM_RE = re.compile(r"^-?[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?$")
+MAX_ABS_EXP = 100000
 STAB_TOL_CEILING = "1e-50"   # relative basis invariance, covariance of matrix_unitary
 BOX_TOL_CEILING = "1e-50"    # U v(X) - lam v(X) on the whole box
 SIC_TOL_CEILING = "1e-30"    # norm and squared-overlap errors on the whole box
 MAX_ORDER = 64
 
 
+def _reject_nonfinite_constant(val: str) -> None:
+    raise ValueError(f"Non-finite JSON constant rejected: {val!r}")
+
+
+def _parse_finite_float(text: str) -> float:
+    val = float(text)
+    if not math.isfinite(val):
+        raise ValueError(f"Non-finite JSON float rejected: {text!r}")
+    return val
+
+
+def require_int(val: Any, name: str = "value", *, min_value: int = None, max_value: int = None) -> int:
+    if isinstance(val, bool) or not isinstance(val, int):
+        raise ValueError(f"{name} must be an exact integer (got {type(val).__name__})")
+    if min_value is not None and val < min_value:
+        raise ValueError(f"{name}={val} must be >= {min_value}")
+    if max_value is not None and val > max_value:
+        raise ValueError(f"{name}={val} must be <= {max_value}")
+    return val
+
+
 def parse_arb(s: Any, rad: arb = None) -> arb:
     if isinstance(s, int) and not isinstance(s, bool):
         val = arb(s)
-    elif isinstance(s, str) and NUM_RE.fullmatch(s.strip()):
-        val = arb(s.strip())
+    elif isinstance(s, str):
+        text = s.strip()
+        if not NUM_RE.fullmatch(text):
+            raise ValueError(f"Invalid exact decimal string for Arb: {str(s)[:80]!r}")
+        idx = max(text.find("e"), text.find("E"))
+        if idx != -1:
+            exp_val = int(text[idx + 1 :])
+            if abs(exp_val) > MAX_ABS_EXP:
+                raise ValueError(f"Exponent overflow in Arb string: {text[:80]!r}")
+        val = arb(text)
     else:
         raise ValueError(f"Invalid exact decimal string for Arb: {str(s)[:80]!r}")
-    return val if rad is None or rad.is_zero() else val + arb(0, rad.abs_upper())
+    if not val.is_finite():
+        raise ValueError(f"Non-finite Arb value from input: {str(s)[:80]!r}")
+    if rad is None or rad.is_zero():
+        return val
+    if not rad.is_finite() or rad < 0:
+        raise ValueError("Invalid non-finite or negative Arb radius")
+    out = val + arb(0, rad.abs_upper())
+    if not out.is_finite():
+        raise ValueError("Non-finite Arb ball after adding radius")
+    return out
 
 
 def parse_acb(pair: Any, rad: arb = None) -> acb:
@@ -92,9 +132,11 @@ def build_wh_roots(d: int) -> List[acb]:
 
 
 def generate_stabilizer_group(d: int, stabilizer_mats: List[List[int]]):
+    if not isinstance(stabilizer_mats, list):
+        raise ValueError("stabilizer_mats must be a list")
     gens: List[Tuple[int, int, int, int]] = []
     for M in stabilizer_mats:
-        if not (isinstance(M, list) and len(M) == 4 and all(isinstance(t, int) for t in M)):
+        if not (isinstance(M, list) and len(M) == 4 and all(isinstance(t, int) and not isinstance(t, bool) for t in M)):
             raise ValueError(f"Invalid matrix entry: {M}")
         a, b, c, e = [t % d for t in M]
         det = (a * e - b * c) % d
@@ -130,8 +172,9 @@ def check_orbit_completeness(
     stabilizer_mats: List[List[int]],
     orbit_reps: List[List[int]],
 ) -> Tuple[Dict[str, Any], Dict[Tuple[int, int], int], List[Tuple[int, int, int, int]]]:
-    if not (isinstance(d, int) and d >= 3):
-        raise ValueError(f"Invalid dimension d={d}")
+    require_int(d, "d", min_value=3)
+    if not isinstance(orbit_reps, list):
+        raise ValueError("orbit_reps must be a list")
     gens, group, full_group = generate_stabilizer_group(d, stabilizer_mats)
 
     covered = set()
@@ -139,7 +182,7 @@ def check_orbit_completeness(
     duplicate_orbits = 0
     pq_to_orb: Dict[Tuple[int, int], int] = {}
     for oidx, rep in enumerate(orbit_reps):
-        if not (isinstance(rep, list) and len(rep) == 2 and all(isinstance(t, int) for t in rep)):
+        if not (isinstance(rep, list) and len(rep) == 2 and all(isinstance(t, int) and not isinstance(t, bool) for t in rep)):
             raise ValueError(f"Invalid orbit rep: {rep}")
         p0, q0 = rep[0] % d, rep[1] % d
         if p0 == 0 and q0 == 0:
@@ -200,7 +243,7 @@ class ExactUnitary:
         self.d, self.kind = d, chk["type"]
         ident = ((Fraction(0), 1, 0), (Fraction(0), 0, 1))
         if self.kind == "perm":
-            m = int(chk["mult"]) % d
+            m = require_int(chk["mult"], "perm.mult") % d
             inv = pow(m, -1, d)                              # raises unless invertible
             # P|k> = |k/m>
             # P X|k> = |(k+1)/m> = X^(1/m) P|k> and P Z|k> = w^k |k/m> = Z^m P|k>
@@ -213,18 +256,34 @@ class ExactUnitary:
             if self.kind == "zauner_odd":
                 if d % 2 == 0:
                     raise ValueError("zauner_odd requires odd d")
-                k, h = int(chk.get("k", 1)) % d, (d + 1) // 2
+                k = require_int(chk.get("k", 1), "zauner_odd.k") % d
+                h = (d + 1) // 2
                 self.N, self.turns = d, Fraction(d - 1, 24)
                 E = [[k * (h * i * i + i * j) % d for j in range(d)] for i in range(d)]
                 M = (0, -pow(k, -1, d) % d, k, d - 1)
                 self.k = k
-                self.declared = (acb(2 * int(chk.get("scott_j", 0))) / 3).exp_pi_i()
+                scott_j = require_int(chk.get("scott_j", 0), "zauner_odd.scott_j")
+                self.declared = (acb(2 * scott_j) / 3).exp_pi_i()
             else:
-                self.N, self.turns = int(chk["modulus"]), Fraction(*[int(t) for t in chk["phase_turns"]])
-                E, M = chk["exponents"], tuple(int(t) % d for t in chk["matrix"])
-                num, den = [int(t) for t in chk["eigenvalue_turns"]]
+                self.N = require_int(chk["modulus"], "clifford_kernel.modulus", min_value=1)
+                phase_turns = chk["phase_turns"]
+                if not (isinstance(phase_turns, list) and len(phase_turns) == 2):
+                    raise ValueError("Bad clifford_kernel phase_turns")
+                pt_num = require_int(phase_turns[0], "clifford_kernel.phase_turns[0]")
+                pt_den = require_int(phase_turns[1], "clifford_kernel.phase_turns[1]", min_value=1)
+                self.turns = Fraction(pt_num, pt_den)
+                E = chk["exponents"]
+                raw_m = chk["matrix"]
+                if not (isinstance(raw_m, list) and len(raw_m) == 4):
+                    raise ValueError("Bad clifford_kernel matrix")
+                M = tuple(require_int(t, "clifford_kernel.matrix") % d for t in raw_m)
+                eig_turns = chk["eigenvalue_turns"]
+                if not (isinstance(eig_turns, list) and len(eig_turns) == 2):
+                    raise ValueError("Bad clifford_kernel eigenvalue_turns")
+                num = require_int(eig_turns[0], "clifford_kernel.eigenvalue_turns[0]")
+                den = require_int(eig_turns[1], "clifford_kernel.eigenvalue_turns[1]", min_value=1)
                 self.declared = (acb(2 * num) / den).exp_pi_i()
-                if self.N < 1 or self.N % d or len(E) != d or any(len(r) != d for r in E) or len(M) != 4:
+                if self.N < 1 or self.N % d or not isinstance(E, list) or len(E) != d or any(not isinstance(r, list) or len(r) != d for r in E) or len(M) != 4:
                     raise ValueError("Bad clifford_kernel data")
                 if not all(isinstance(t, int) and not isinstance(t, bool) for r in E for t in r):
                     raise ValueError("Kernel exponents must be integers")
@@ -309,7 +368,10 @@ class DecimalUnitary:
             for j in range(d):
                 U[i, j] = parse_acb(chk["U"][i][j])
                 UH[j, i] = U[i, j].conjugate()
-        a, b, c, e = self.matrix = tuple(int(t) % d for t in chk["matrix"])
+        raw_m = chk["matrix"]
+        if not (isinstance(raw_m, list) and len(raw_m) == 4):
+            raise ValueError("matrix_unitary has wrong matrix shape")
+        a, b, c, e = self.matrix = tuple(require_int(t, "matrix_unitary.matrix") % d for t in raw_m)
         if (a * e - b * c) % d != 1:
             raise ValueError("Declared matrix is not symplectic")
         om = build_wh_roots(d)
@@ -444,11 +506,13 @@ def eval_F_and_DF(
 
     needed_s = set()
     for eq in equations:
+        if not isinstance(eq, dict):
+            raise ValueError("Each equation entry must be a dict")
         if eq["type"] == "gram_g":
             if d % 2 == 0:
                 raise ValueError("gram_g equations require odd dimension d")
-            needed_s.add(eq["a"] % d)
-            needed_s.add(eq["b"] % d)
+            needed_s.add(require_int(eq["a"], "gram_g.a") % d)
+            needed_s.add(require_int(eq["b"], "gram_g.b") % d)
 
     g_cache: Dict[int, List[acb]] = {}
     gc_cache: Dict[int, List[acb]] = {}
@@ -467,8 +531,8 @@ def eval_F_and_DF(
                     C_im[idx_eq, r] = 2 * v[r].imag
 
         elif etype == "wh_overlap":
-            p = eq["p"] % d
-            q = eq["q"] % d
+            p = require_int(eq["p"], "wh_overlap.p") % d
+            q = require_int(eq["q"], "wh_overlap.q") % d
             S = acb(0)
             for j in range(d):
                 S += v_conj[(j + p) % d] * v[j] * omega_pow[(q * j) % d]
@@ -484,8 +548,8 @@ def eval_F_and_DF(
                     C_im[idx_eq, r] = -2 * c.imag
 
         elif etype == "gram_g":
-            a = eq["a"] % d
-            b = eq["b"] % d
+            a = require_int(eq["a"], "gram_g.a") % d
+            b = require_int(eq["b"], "gram_g.b") % d
             part = eq["part"]
             ga = g_cache[a]
             gcb = gc_cache[b]
@@ -560,49 +624,65 @@ def certify_all_wh_overlaps_on_box(d: int, v_box: List[acb]) -> Tuple[Dict[str, 
 def load_certificate_json(cert_path: str) -> Dict[str, Any]:
     if str(cert_path).endswith(".gz"):
         with gzip.open(cert_path, "rt", encoding="utf-8") as f:
-            return json.load(f)
-    if str(cert_path).endswith(".xz"):
+            data = json.load(f, parse_constant=_reject_nonfinite_constant, parse_float=_parse_finite_float)
+    elif str(cert_path).endswith(".xz"):
         with lzma.open(cert_path, "rt", encoding="utf-8") as f:
-            return json.load(f)
-    with open(cert_path, "r", encoding="utf-8") as f:
-        return json.load(f)
+            data = json.load(f, parse_constant=_reject_nonfinite_constant, parse_float=_parse_finite_float)
+    else:
+        with open(cert_path, "r", encoding="utf-8") as f:
+            data = json.load(f, parse_constant=_reject_nonfinite_constant, parse_float=_parse_finite_float)
+    if not isinstance(data, dict):
+        raise ValueError("Certificate JSON root must be an object")
+    return data
 
 
 def verify_certificate_v3(cert_path: str) -> Dict[str, Any]:
     cert = load_certificate_json(cert_path)
-    ctx.prec = prec_bits = int(cert.get("prec_bits", 800))
-    if prec_bits < 200:
-        raise ValueError("prec_bits must be >= 200")
-    d, m = int(cert["d"]), int(cert["m"])
+    prec_bits = require_int(cert.get("prec_bits", 800), "prec_bits", min_value=200)
+    ctx.prec = prec_bits
+    d = require_int(cert["d"], "d", min_value=3)
+    m = require_int(cert["m"], "m", min_value=1)
     orbit_report, pq_to_orb, gens = check_orbit_completeness(d, cert["stabilizer_mats"], cert["orbit_reps"])
 
     # ball-valued chart
     raw = cert["chart"]
+    if not isinstance(raw, dict):
+        raise ValueError("chart must be an object")
     rads = [parse_arb(raw.get(k, "0")) for k in ("basis_rad", "offset_rad")]
     if any(t < 0 for t in rads):
         raise ValueError("Hull radii must be nonnegative")
-    if len(raw["basis"]) != m or any(len(v) != d for v in raw["basis"]):
+    if not isinstance(raw.get("basis"), list) or len(raw["basis"]) != m or any(not isinstance(v, list) or len(v) != d for v in raw["basis"]):
         raise ValueError("Chart basis has wrong shape")
     basis = [[parse_acb(t, rads[0]) for t in v] for v in raw["basis"]]
-    offset = [parse_acb(t, rads[1]) for t in raw["offset"]] if raw.get("offset") is not None else [acb(0)] * d
-    if len(offset) != d:
-        raise ValueError("Offset has wrong length")
+    if raw.get("offset") is not None:
+        if not isinstance(raw["offset"], list) or len(raw["offset"]) != d:
+            raise ValueError("Offset has wrong length")
+        offset = [parse_acb(t, rads[1]) for t in raw["offset"]]
+    else:
+        offset = [acb(0)] * d
     chart = {"d": d, "basis_acb": basis, "offset_acb": offset,
              "B_re": arb_mat([[basis[k][j].real for k in range(m)] for j in range(d)]),
              "B_im": arb_mat([[basis[k][j].imag for k in range(m)] for j in range(d)])}
 
+    if not isinstance(cert.get("x0"), list):
+        raise ValueError("x0 must be a list")
     x0 = [parse_arb(s) for s in cert["x0"]]
     r = parse_arb(cert["r"])
     equations = cert["equations"]
+    if not isinstance(equations, list):
+        raise ValueError("equations must be a list")
     if len(x0) != m or not r > 0:
         raise ValueError("Bad x0 or r")
-    if len(cert["A"]) != m or any(len(row) != m for row in cert["A"]):
+    if not isinstance(cert.get("A"), list) or len(cert["A"]) != m or any(not isinstance(row, list) or len(row) != m for row in cert["A"]):
         raise ValueError("A has wrong shape")
     A = arb_mat([[parse_arb(t) for t in row] for row in cert["A"]])
     X = [t + arb(0, r.abs_upper()) for t in x0]
     v_X = eval_vector_from_chart(chart, X)
 
-    stab = verify_symmetry(d, chart, gens, cert.get("stabilizer_unitary_checks", []), v_X,
+    unitary_checks = cert.get("stabilizer_unitary_checks", [])
+    if not isinstance(unitary_checks, list):
+        raise ValueError("stabilizer_unitary_checks must be a list")
+    stab = verify_symmetry(d, chart, gens, unitary_checks, v_X,
                            tolerance(cert, "stabilizer_tol", STAB_TOL_CEILING), tolerance(cert, "box_tol", BOX_TOL_CEILING))
 
     # Krawczyk, uniformly over all charts in the hull
